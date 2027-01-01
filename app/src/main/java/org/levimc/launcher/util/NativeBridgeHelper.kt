@@ -21,7 +21,16 @@ object NativeBridgeHelper {
     private var gxcoreLoaded = false
 
     @Volatile
-    private var gxcoreFailure: String? = null
+    private var gxcoreLoadFailure: String? = null
+
+    @Volatile
+    private var gxcoreLoadFailureStack: String? = null
+
+    @Volatile
+    private var gxcoreBootstrapFailure: String? = null
+
+    @Volatile
+    private var gxcoreBootstrapFailureStack: String? = null
 
     @JvmStatic
     fun getAppContext(): Context {
@@ -37,7 +46,11 @@ object NativeBridgeHelper {
     }
 
     @JvmStatic
-    fun gxcoreFailureReason(): String? = gxcoreFailure
+    fun gxcoreFailureReason(): String? = gxcoreLoadFailure ?: gxcoreBootstrapFailure
+
+    @JvmStatic
+    fun gxcoreFailureDetails(): String? =
+        gxcoreLoadFailureStack ?: gxcoreBootstrapFailureStack ?: gxcoreFailureReason()
 
     @JvmStatic
     fun ensureGxCoreLoaded(): Boolean {
@@ -54,14 +67,21 @@ object NativeBridgeHelper {
                 try {
                     System.loadLibrary("gxcore")
                     gxcoreLoaded = true
-                    gxcoreFailure = null
+                    gxcoreLoadFailure = null
+                    gxcoreLoadFailureStack = null
+                    gxcoreBootstrapFailure = null
+                    gxcoreBootstrapFailureStack = null
                     true
                 } catch (t: Throwable) {
                     val message = t.message ?: t.javaClass.simpleName
-                    if (message != gxcoreFailure) {
-                        Log.e(TAG, "Failed to load libgxcore.so: $message")
+                    if (gxcoreLoadFailure == null) {
+                        gxcoreLoadFailure = message
+                        gxcoreLoadFailureStack = Log.getStackTraceString(t)
+                        Log.e(TAG, "Failed to load libgxcore.so (first failure): $message", t)
+                    } else if (message != gxcoreLoadFailure) {
+                        Log.w(TAG, "Repeat load of libgxcore.so failed: $message " +
+                            "(first failure: $gxcoreLoadFailure)")
                     }
-                    gxcoreFailure = message
                     false
                 }
             }
@@ -91,11 +111,16 @@ object NativeBridgeHelper {
         }
         return try {
             nativeBootstrapGxCore()
-            gxcoreFailure = null
+            gxcoreBootstrapFailure = null
+            gxcoreBootstrapFailureStack = null
             true
         } catch (t: Throwable) {
-            gxcoreFailure = t.message ?: t.javaClass.simpleName
-            Log.w(TAG, "libgxcore.so loaded but the core bootstrap failed: $gxcoreFailure")
+            val message = t.message ?: t.javaClass.simpleName
+            if (gxcoreBootstrapFailure == null) {
+                gxcoreBootstrapFailure = message
+                gxcoreBootstrapFailureStack = Log.getStackTraceString(t)
+                Log.w(TAG, "libgxcore.so loaded but the core bootstrap failed: $message", t)
+            }
             false
         }
     }
@@ -103,7 +128,8 @@ object NativeBridgeHelper {
     @JvmStatic
     fun loadMinecraftRuntime(libraryPath: String, telemetryPath: String?) {
         if (!ensureGxCoreLoaded()) {
-            return
+            val details = gxcoreFailureDetails() ?: "libgxcore.so could not be loaded"
+            throw UnsatisfiedLinkError("libgxcore.so failed to load: $details")
         }
         nativeLoadMinecraftRuntime(libraryPath, telemetryPath)?.let { error ->
             throw UnsatisfiedLinkError(error)

@@ -204,7 +204,8 @@ public class ApkUtils {
             if (copied == 0 || (entry.getSize() >= 0 && copied != entry.getSize())) {
                 throw new IOException("Incomplete native library: " + entry.getName());
             }
-            if (MinecraftLauncher.getRuntimeAbi().equals(parts[1])) {
+            if (MinecraftLauncher.getRuntimeAbi().equals(parts[1])
+                    && !NativeImageGuard.isPreservedLibrary(parts[2])) {
                 NativeImageGuard.publishStagedImage(staged, output);
             } else {
                 if (!staged.setReadOnly()) throw new IOException("Failed to protect " + staged);

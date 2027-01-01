@@ -129,6 +129,14 @@ object MinecraftRuntimePreparer {
             val mods = if (workspaceLock != null) modManager.reloadModsForLaunch(version) else emptyList()
             trace.mark("ModManager state prepared")
 
+            val pairipResult = gameManager.loadPairIpCoreIfPresent(trace, listener)
+            if (pairipResult != null && !pairipResult.loaded) {
+                val detail = pairipResult.detail ?: "unknown error"
+                trace.error("PairIP library load failed", detail)
+                listener.onLog("Failed to load libpairipcore.so: $detail")
+                throw RuntimeException("Failed to load libpairipcore.so: $detail")
+            }
+
             XalInitTelemetry.setNativeLibraryPathProvider(gameManager::getBundledTelemetryPath)
             if (gameManager.shouldLoadMallocRedirect()) {
                 listener.onProgress(38, "Loading native libraries", "libminecraftpe.so")
@@ -428,9 +436,17 @@ object MinecraftRuntimePreparer {
             if (gameManager.shouldLoadMallocRedirect()) {
                 loadLibrary(gameManager, "MallocRedirect", 66, true, listener, trace)
             }
+            if (gameManager.resolveLibraryPath("pairipcore") != null) {
+                loadLibrary(gameManager, "pairipcore", 68, true, listener, trace)
+            }
             loadLibrary(gameManager, "minecraftpe", 70, true, listener, trace)
             if (NativeBridgeHelper.ensureGxCoreLoaded()) {
                 loadLibrary(gameManager, "gxcore", 74, true, listener, trace)
+            } else {
+                val detail = NativeBridgeHelper.gxcoreFailureDetails()
+                    ?: "libgxcore.so could not be loaded"
+                listener.onLog("Skipped native library: libgxcore.so ($detail)")
+                trace.warning("libgxcore.so load failed (legacy path)", detail)
             }
         }
         trace.mark("Minecraft library loading finished")
@@ -450,13 +466,14 @@ object MinecraftRuntimePreparer {
         trace.mark("Native library load started", fileName)
         val result = gameManager.loadLibraryDetailed(name)
         if (!result.loaded && required) {
-            listener.onLog("Failed to load native library: ${result.fileName}")
+            val detail = result.detail ?: "unknown error"
+            listener.onLog("Failed to load native library: ${result.fileName}: $detail")
             trace.error(
                 "Required library load failed",
                 "${result.fileName} in ${result.durationMs}ms from ${result.source}" +
-                    (result.detail?.let { " - $it" } ?: "")
+                    " - $detail"
             )
-            throw RuntimeException("Failed to load ${result.fileName}: ${result.detail ?: "unknown error"}")
+            throw RuntimeException("Failed to load ${result.fileName}: $detail")
         }
         if (result.loaded) {
             listener.onLog("Loaded native library: ${result.fileName}")

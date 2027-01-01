@@ -70,6 +70,7 @@ class GamePackageManager private constructor(
             "libmaesdk.so",
             "libgxcore.so",
             "libbgxcore.so",
+            "libpairipcore.so",
         )
         val ordered = mutableListOf<String>()
         val visited = mutableSetOf<String>()
@@ -115,6 +116,8 @@ class GamePackageManager private constructor(
     )
 
     private val byPathLibraryOverrides = mutableMapOf<String, String>()
+    @Volatile
+    private var pairipCoreResult: LibraryLoadResult? = null
 
 
     data class LibraryLoadResult(
@@ -165,6 +168,13 @@ class GamePackageManager private constructor(
         assetManager = createAssetManager()
         report("AssetManager ready")
         setupSecurityProvider()
+        val gxcoreFailure = NativeBridgeHelper.gxcoreFailureReason()
+        if (gxcoreFailure != null) {
+            report("libgxcore.so load failure: $gxcoreFailure")
+            NativeBridgeHelper.gxcoreFailureDetails()?.let { details ->
+                if (details != gxcoreFailure) report("libgxcore.so first failure details:\n$details")
+            }
+        }
         report("GamePackageManager init finished")
     }
 
@@ -382,7 +392,7 @@ class GamePackageManager private constructor(
                 continue
             }
             val dstFile = File(outputDir, lib)
-            if (dstFile.exists() && dstFile.length() > 0) {
+            if (lib != PAIRIP_CORE && dstFile.exists() && dstFile.length() > 0) {
                 continue
             }
             val srcFile = File(source, lib)
@@ -449,7 +459,7 @@ class GamePackageManager private constructor(
                         continue
                     }
                     val output = File(outputDir, lib)
-                    if (output.exists() && output.length() == entry.size) continue
+                    if (lib != PAIRIP_CORE && output.exists() && output.length() == entry.size) continue
                     zip.getInputStream(entry).use { input ->
                         copyStreamToReadOnlyFile(input, output, entry.size)
                     }
@@ -639,6 +649,37 @@ class GamePackageManager private constructor(
         return loadLibraryDetailed(name).loaded
     }
 
+    fun loadPairIpCoreIfPresent(
+        trace: LaunchTrace? = null,
+        listener: MinecraftRuntimePreparer.ProgressListener? = null
+    ): LibraryLoadResult? {
+        val path = resolveLibraryPath("pairipcore") ?: return null
+        val cached = pairipCoreResult
+        if (cached != null) {
+            if (!cached.loaded) {
+                val detail = cached.detail ?: "unknown error"
+                trace?.error("PairIP library load failed (cached)", detail)
+                listener?.onLog("Failed to load libpairipcore.so: $detail")
+            }
+            return cached
+        }
+        listener?.onLog("Loading PairIP library from cache: $path")
+        trace?.mark("PairIP library load started", path)
+        val result = loadLibraryDetailed("pairipcore")
+        trace?.mark(
+            if (result.loaded) "PairIP library loaded" else "PairIP library load failed",
+            formatLoadResult(result)
+        )
+        if (result.loaded) {
+            listener?.onLog("Loaded libpairipcore.so from cache: $path")
+        } else {
+            val detail = result.detail ?: "unknown error"
+            trace?.error("PairIP library load failed", detail)
+            listener?.onLog("Failed to load libpairipcore.so from cache: $detail")
+        }
+        return result
+    }
+
     @SuppressLint("UnsafeDynamicallyLoadedCode")
     fun loadLibraryDetailed(name: String): LibraryLoadResult {
         val fileName = toLibraryFileName(name)
@@ -647,6 +688,34 @@ class GamePackageManager private constructor(
 
         byPathLibraryOverrides[normalizedName]?.let { path ->
             return loadExtractedLibrary(File(path), name, normalizedName, startedAt)
+        }
+
+        if (normalizedName == "pairipcore") {
+            pairipCoreResult?.let { cached ->
+                return LibraryLoadResult(
+                    cached.name,
+                    cached.fileName,
+                    cached.source,
+                    cached.loaded,
+                    elapsedSince(startedAt),
+                    cached.detail
+                )
+            }
+            val pairipFile = File(nativeLibDir, PAIRIP_CORE)
+            val result = if (pairipFile.isFile && pairipFile.length() > 0) {
+                loadExtractedLibrary(pairipFile, name, normalizedName, startedAt)
+            } else {
+                LibraryLoadResult(
+                    normalizedName,
+                    PAIRIP_CORE,
+                    "Minecraft extracted library cache",
+                    false,
+                    elapsedSince(startedAt),
+                    "$PAIRIP_CORE not found in $nativeLibDir"
+                )
+            }
+            pairipCoreResult = result
+            return result
         }
 
         if (fileName == GXCORE) {
@@ -695,6 +764,11 @@ class GamePackageManager private constructor(
         if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
             val detail = NativeBridgeHelper.gxcoreFailureReason()
                 ?: "libgxcore.so could not be loaded"
+            val fullDetails = NativeBridgeHelper.gxcoreFailureDetails()
+            launchTrace?.error("libgxcore.so load failed", detail)
+            if (fullDetails != null && fullDetails != detail) {
+                launchTrace?.mark("libgxcore.so first failure details", fullDetails)
+            }
             Log.e(TAG, "Failed to load $GXCORE from $source: $detail")
             return LibraryLoadResult("gxcore", GXCORE, source, false, elapsedSince(startedAt), detail)
         }
@@ -703,6 +777,11 @@ class GamePackageManager private constructor(
         }
         val detail = bootstrapFailure?.let { "core bootstrap unavailable: $it" }
         if (detail != null) {
+            val fullDetails = NativeBridgeHelper.gxcoreFailureDetails()
+            launchTrace?.warning("libgxcore.so bootstrap failed", detail)
+            if (fullDetails != null && fullDetails != detail) {
+                launchTrace?.mark("libgxcore.so bootstrap failure details", fullDetails)
+            }
             Log.w(TAG, "$GXCORE loaded from $source without the core bootstrap: $detail")
         }
         return LibraryLoadResult("gxcore", GXCORE, source, true, elapsedSince(startedAt), detail)
@@ -783,15 +862,28 @@ class GamePackageManager private constructor(
         if (patchInjectedLibs.isNotEmpty()) {
             dropUnusedPatchDeps(listener)
         }
+        val pairipPresent = resolveLibraryPath("pairipcore") != null
+        fun insertPairIpBeforeMinecraft(libs: MutableList<String>) {
+            if (!pairipPresent || libs.contains(PAIRIP_CORE)) return
+            val minecraftIndex = libs.indexOf("libminecraftpe.so")
+            if (minecraftIndex >= 0) {
+                libs.add(minecraftIndex, PAIRIP_CORE)
+            } else {
+                libs.add(PAIRIP_CORE)
+            }
+        }
         val allLibs = if (android.os.Process.is64Bit()) {
-            requiredLibs + systemLoadedLibs
+            buildList {
+                addAll(requiredLibs)
+                addAll(systemLoadedLibs)
+            }.toMutableList().also { insertPairIpBeforeMinecraft(it) }.toTypedArray()
         } else if (prepareSelfConsistentSdkStack()) {
             buildList {
                 addAll(requiredLibs.filterNot { it == "libminecraftpe.so" })
                 if (File(nativeLibDir, "libmaesdk.so").isFile) add("libmaesdk.so")
                 if (File(nativeLibDir, "libPlayFabMultiplayer.so").isFile) add("libPlayFabMultiplayer.so")
                 add("libminecraftpe.so")
-            }.toTypedArray()
+            }.toMutableList().also { insertPairIpBeforeMinecraft(it) }.toTypedArray()
         } else {
             val bundledPlayFab = "libPlayFabMultiplayer.so" in bundledSdkShadowSet()
             if (!bundledPlayFab) {
@@ -809,6 +901,7 @@ class GamePackageManager private constructor(
                         (!bundledPlayFab && it == "libPlayFabMultiplayer.so")
                 }
             )
+            insertPairIpBeforeMinecraft(libs)
             libs.toTypedArray()
         }
         val loadableLibs = allLibs.filterNot { lib ->
@@ -844,8 +937,14 @@ class GamePackageManager private constructor(
                 detail
             )
             if (!result.loaded) {
-                Log.e(TAG, "Failed to load bundle library $libName: ${result.detail ?: "unknown error"}")
-                listener?.onLog("Failed to load native library: ${result.fileName}")
+                val detail = result.detail ?: "unknown error"
+                Log.e(TAG, "Failed to load bundle library $libName: $detail")
+                listener?.onLog("Failed to load native library: ${result.fileName}: $detail")
+                if (libName == "pairipcore") {
+                    trace?.error("PairIP library load failed; stopping launch", detail)
+                    listener?.onLog("Stopping launch: libpairipcore.so could not be loaded: $detail")
+                    return results
+                }
             } else {
                 listener?.onLog("Loaded native library: ${result.fileName}")
                 if (result.fileName == GXCORE && result.detail != null) {
@@ -970,6 +1069,7 @@ class GamePackageManager private constructor(
         private const val TAG = "GamePackageManager"
         private const val EXTRACTOR_VERSION = 3
         private const val GXCORE = "libgxcore.so"
+        private const val PAIRIP_CORE = "libpairipcore.so"
         private const val MEDIA_DECODER = "libMediaDecoders_Android.so"
         private const val MAE_SDK = "libmaesdk.so"
         private val BUNDLED_LIBRARIES = arrayOf(

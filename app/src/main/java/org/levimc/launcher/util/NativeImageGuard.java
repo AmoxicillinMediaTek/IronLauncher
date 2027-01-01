@@ -11,7 +11,13 @@ import java.util.concurrent.ConcurrentHashMap;
 
 public final class NativeImageGuard {
     public static final String TOKEN = "img_v6";
+    private static final String PAIRIP_CORE = "libpairipcore.so";
     private static final ConcurrentHashMap<String, FileState> CLEAN_FILES = new ConcurrentHashMap<>();
+
+    /** PairIP must stay byte-for-byte identical to the APK/library it came from. */
+    public static boolean isPreservedLibrary(String fileName) {
+        return PAIRIP_CORE.equals(fileName);
+    }
 
     private NativeImageGuard() {
     }
@@ -50,9 +56,11 @@ public final class NativeImageGuard {
         if (!stagedFile.isFile() || stagedFile.length() == 0) {
             throw new IOException("Native library is empty: " + output.getName());
         }
-        boolean gxcoreReady = NativeBridgeHelper.ensureGxCoreLoaded();
-        if (gxcoreReady && !NativeBridgeHelper.rewriteImage(stagedFile.getAbsolutePath(), stagedFile.getAbsolutePath())) {
-            throw new IOException("Failed to prepare native library: " + output.getName());
+        if (!isPreservedLibrary(output.getName())) {
+            boolean gxcoreReady = NativeBridgeHelper.ensureGxCoreLoaded();
+            if (gxcoreReady && !NativeBridgeHelper.rewriteImage(stagedFile.getAbsolutePath(), stagedFile.getAbsolutePath())) {
+                throw new IOException("Failed to prepare native library: " + output.getName());
+            }
         }
         try (RandomAccessFile file = new RandomAccessFile(stagedFile, "rw")) {
             file.getFD().sync();
@@ -71,6 +79,9 @@ public final class NativeImageGuard {
 
     private static boolean process(File soFile, boolean ignoreMarker) {
         if (soFile == null || !soFile.isFile() || soFile.length() == 0) {
+            return false;
+        }
+        if (isPreservedLibrary(soFile.getName())) {
             return false;
         }
         if (!NativeBridgeHelper.ensureGxCoreLoaded()) {
