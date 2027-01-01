@@ -18,14 +18,30 @@ public class HomeDashboardLayout extends LinearLayout {
 
     @Override
     protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-        if (getChildCount() != 2 || !(getChildAt(1) instanceof ViewGroup)
+        View launch = null;
+        for (int i = 0; i < getChildCount(); i++) {
+            View child = getChildAt(i);
+            if (child.getVisibility() != GONE) {
+                launch = child;
+                break;
+            }
+        }
+        View cardsView = null;
+        for (int i = getChildCount() - 1; i >= 0; i--) {
+            View child = getChildAt(i);
+            if (child.getVisibility() != GONE) {
+                cardsView = child;
+                break;
+            }
+        }
+        if (launch == null || cardsView == null || launch == cardsView
+                || !(cardsView instanceof ViewGroup)
                 || MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec);
             return;
         }
 
-        View launch = getChildAt(0);
-        ViewGroup cards = (ViewGroup) getChildAt(1);
+        ViewGroup cards = (ViewGroup) cardsView;
         ViewGroup.LayoutParams launchParams = launch.getLayoutParams();
         int originalHeight = launchParams.height;
         if (originalHeight == ViewGroup.LayoutParams.WRAP_CONTENT) {

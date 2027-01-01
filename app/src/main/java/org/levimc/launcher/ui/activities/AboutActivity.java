@@ -1,7 +1,6 @@
 package org.levimc.launcher.ui.activities;
 
 import android.content.Intent;
-import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.net.Uri;
@@ -12,7 +11,6 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import com.google.android.material.button.MaterialButton;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.RequestManager;
 
@@ -82,9 +80,9 @@ public class AboutActivity extends BaseActivity {
         UiKit.tintIconChip(findViewById(chipId), findViewById(iconId), color);
     }
 
-    private void clearIconTint(int buttonId) {
-        MaterialButton button = findViewById(buttonId);
-        if (button != null) button.setIconTint((ColorStateList) null);
+    private void clearIconTint(int viewId) {
+        TextView view = findViewById(viewId);
+        if (view != null) view.setCompoundDrawableTintList(null);
     }
 
     private void loadAvatars() {
