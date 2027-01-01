@@ -26,7 +26,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..'))
-LAUNCHER_PACKAGE = 'org.levimc.launcher'
+LAUNCHER_PACKAGE = 'dev.iron.app'
 GAME_PACKAGE = 'com.mojang.minecraftpe'
 LAUNCHER_APK = os.path.join(ROOT, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk')
 GAME_APK = os.path.join(ROOT, 'e2e', 'placeholder-game', 'build', 'outputs', 'apk', 'debug', 'placeholder-game-debug.apk')

@@ -88,7 +88,7 @@
     <string name="mw_count_enabled">已啟用 %1$d 個</string>
     <string name="mw_module_config_hint">點擊模組進行設定</string>
     <string name="mw_menu_size_hint">拖曳標題以移動 · 拖曳角落以調整大小</string>
-    <string name="app_name">LeviLauncher</string>
+    <string name="app_name">IronLauncher</string>
     <string name="minecraft">Minecraft</string>
     <string name="launch">啟動</string>
     <string name="beta_badge">Beta 版</string>

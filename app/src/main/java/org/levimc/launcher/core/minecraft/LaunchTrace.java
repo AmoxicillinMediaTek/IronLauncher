@@ -4,6 +4,10 @@ import android.content.Intent;
 import android.os.SystemClock;
 import android.util.Log;
 
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStreamWriter;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.UUID;
 
@@ -15,10 +19,45 @@ public final class LaunchTrace {
 
     private final String sessionId;
     private final long startedElapsedMs;
+    private File logFile;
 
     private LaunchTrace(String sessionId, long startedElapsedMs) {
         this.sessionId = sessionId;
         this.startedElapsedMs = startedElapsedMs;
+    }
+
+    public synchronized void attachLogFile(File file) {
+        if (file == null) return;
+        logFile = file;
+        File parent = file.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        appendLine("===== launch trace " + sessionId + " =====");
+    }
+
+    public synchronized File getLogFile() {
+        return logFile;
+    }
+
+    public synchronized void logThrowable(String stage, Throwable throwable) {
+        String stack = throwable == null ? "unknown error" : Log.getStackTraceString(throwable);
+        String message = String.format(Locale.US, "[%s] +%dms %s\n%s",
+                sessionId, elapsedMs(), stage, stack);
+        appendLine(message);
+        Log.e(TAG, message);
+    }
+
+    private synchronized void appendLine(String line) {
+        if (logFile == null) return;
+        try {
+            File parent = logFile.getParentFile();
+            if (parent != null && !parent.exists()) parent.mkdirs();
+            try (OutputStreamWriter writer = new OutputStreamWriter(
+                    new FileOutputStream(logFile, true), StandardCharsets.UTF_8)) {
+                writer.write(line);
+                writer.write('\n');
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static LaunchTrace create(Intent intent) {
@@ -90,14 +129,14 @@ public final class LaunchTrace {
         long now = SystemClock.elapsedRealtime();
         long totalMs = now - startedElapsedMs;
 
-        if (!emit) {
-            return;
-        }
-
         String message = String.format(Locale.US, "[%s] +%dms %s",
                 sessionId, totalMs, stage);
         if (detail != null && !detail.isEmpty()) {
             message += " - " + detail;
+        }
+        appendLine(message);
+        if (!emit) {
+            return;
         }
         Log.println(level, TAG, message);
     }

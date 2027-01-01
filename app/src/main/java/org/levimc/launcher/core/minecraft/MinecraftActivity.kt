@@ -22,6 +22,7 @@ import androidx.appcompat.widget.AppCompatEditText
 import com.mojang.minecraftpe.MainActivity
 import org.levimc.launcher.core.crash.CrashReporter
 import org.levimc.launcher.core.crash.GameSessionTracker
+import org.levimc.launcher.core.crash.PendingGameCrash
 import org.levimc.launcher.core.logging.ThreadFreezeSampler
 import org.levimc.launcher.core.mods.ModManager
 import org.levimc.launcher.core.mods.inbuilt.manager.InbuiltModManager
@@ -105,6 +106,10 @@ class MinecraftActivity : MainActivity(), PojavControlsHost {
         LauncherBackgroundController.suspendForMinecraft()
         LauncherBackgroundController.awaitShutdown()
         trace = LaunchTrace.ensure(intent)
+        trace.attachLogFile(File(
+            LauncherStorage.getCrashLogsDir(this),
+            "launch_${trace.sessionId}.log"
+        ))
         trace.mark("MinecraftActivity onCreate entered")
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(resolveLaunchBackgroundColor()))
         window.decorView?.setForceDarkAllowed(false)
@@ -136,6 +141,7 @@ class MinecraftActivity : MainActivity(), PojavControlsHost {
             trace.mark("Prepared runtime consumed")
         } catch (throwable: Throwable) {
             trace.error("MinecraftActivity prepare failed", formatLaunchFailure(throwable))
+            trace.logThrowable("MinecraftActivity prepare failed", throwable)
             persistLaunchFailure("prepare failed", throwable)
             returnToLauncherAfterLaunchFailure()
             return
@@ -161,6 +167,7 @@ class MinecraftActivity : MainActivity(), PojavControlsHost {
             super.onCreate(savedInstanceState)
         } catch (throwable: Throwable) {
             trace.error("Mojang MainActivity super.onCreate failed", formatLaunchFailure(throwable))
+            trace.logThrowable("Mojang MainActivity super.onCreate failed", throwable)
             persistLaunchFailure("super.onCreate failed", throwable)
             returnToLauncherAfterLaunchFailure()
             return
@@ -204,6 +211,7 @@ class MinecraftActivity : MainActivity(), PojavControlsHost {
 
     private fun returnToLauncherAfterLaunchFailure() {
         gameRuntimeStarted = false
+        trace.milestone("Returning to launcher after launch failure")
         MinecraftLaunchSession.clear()
         MinecraftProcessRestarter.restartLauncherAfterMinecraftExit(this)
         finish()
@@ -225,6 +233,8 @@ class MinecraftActivity : MainActivity(), PojavControlsHost {
                     "session: ${trace.sessionId}\n\n" +
                     Log.getStackTraceString(throwable)
             )
+            val launchLog = trace.logFile?.takeIf { it.isFile }?.absolutePath
+            PendingGameCrash.save(this, launchLog ?: file.absolutePath)
         } catch (persistError: Throwable) {
             trace.warning("Launch failure persist failed", persistError.message)
         }

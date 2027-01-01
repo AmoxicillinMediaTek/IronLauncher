@@ -75,7 +75,12 @@ object MinecraftRuntimePreparer {
         val version = resolveGameVersion(launchIntent)
             ?: throw IllegalArgumentException("No Minecraft version specified")
         listener.onLog("Using ${version.directoryName} (${version.versionCode})")
-        trace.mark("Minecraft version resolved", "${version.directoryName} ${version.versionCode}")
+        trace.milestone(
+            "Minecraft version resolved",
+            "dir=${version.directoryName} version=${version.versionCode} " +
+                "installed=${version.isInstalled} package=${version.packageName ?: "<default>"} " +
+                "path=${version.versionDir?.absolutePath ?: "<null>"} isolation=${version.versionIsolation}"
+        )
 
         if (FeatureSettings.getInstance().isLauncherManagedMcLoginEnabled) {
             listener.onProgress(8, context.getString(R.string.ms_login_auth_xbox_device))
@@ -103,8 +108,13 @@ object MinecraftRuntimePreparer {
         }
 
         listener.onProgress(12, "Preparing game files")
-        val gameManager = GamePackageManager.getInstance(context.applicationContext, version, trace, null)
-        trace.milestone("Game files ready")
+        val gameManager = GamePackageManager.getInstance(context.applicationContext, version, trace, listener)
+        val gameInfo = gameManager.getApplicationInfo()
+        trace.milestone(
+            "Game files ready",
+            "package=${gameInfo.packageName} source=${gameInfo.sourceDir} " +
+                "nativeLibDir=${gameInfo.nativeLibraryDir}"
+        )
         LauncherBackgroundController.awaitShutdown()
 
         listener.onProgress(26, "Preparing launch")
@@ -132,6 +142,7 @@ object MinecraftRuntimePreparer {
                     trace.mark("Minecraft dependency graph loaded", "MallocRedirect enabled")
                 } catch (error: UnsatisfiedLinkError) {
                     trace.error("Minecraft dependency graph load failed", error.message ?: "unknown error")
+                    trace.logThrowable("Minecraft dependency graph load failed", error)
                     listener.onLog("Falling back to the per-library loader: ${error.message}")
                 }
             }
@@ -404,6 +415,7 @@ object MinecraftRuntimePreparer {
                     "${result.fileName}: ${result.detail ?: "unknown error"}"
                 }
                 trace.error("Native library bundle load failed", details)
+                listener.onLog("Failed to load native libraries:\n$details")
                 throw RuntimeException("Failed to load native libraries:\n$details")
             }
             trace.mark("Minecraft native library bundle loading finished")

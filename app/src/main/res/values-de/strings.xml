@@ -88,7 +88,7 @@
     <string name="mw_count_enabled">%1$d aktiviert</string>
     <string name="mw_module_config_hint">Tippe auf ein Modul, um es zu konfigurieren</string>
     <string name="mw_menu_size_hint">Titel ziehen zum Verschieben · Ecke zum Skalieren</string>
-    <string name="app_name">LeviLauncher</string>
+    <string name="app_name">IronLauncher</string>
     <string name="minecraft">Minecraft</string>
     <string name="launch">Starten</string>
     <string name="beta_badge">Beta</string>

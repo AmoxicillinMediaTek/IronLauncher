@@ -131,8 +131,16 @@ class GamePackageManager private constructor(
         if (version != null && !version.isInstalled) {
             // Isolated instances run from their own APK copy, no installed package needed.
             packageContext = null
-            applicationInfo = MinecraftLauncher(context).createFakeApplicationInfo(version, MinecraftLauncher.MC_PACKAGE_NAME)
+            val packageName = version.packageName?.takeIf { it.isNotBlank() }
+                ?: MinecraftLauncher.MC_PACKAGE_NAME
+            applicationInfo = MinecraftLauncher(context).createFakeApplicationInfo(version, packageName)
             nativeLibDir = applicationInfo.nativeLibraryDir
+            report(
+                "Isolated instance package=$packageName " +
+                    "source=${applicationInfo.sourceDir} " +
+                    "splits=${applicationInfo.splitSourceDirs?.size ?: 0} " +
+                    "nativeLibDir=$nativeLibDir"
+            )
         } else {
             val packageName = detectGamePackage() ?: throw IllegalStateException("Minecraft not found")
             report("Detected Minecraft package: $packageName")
@@ -196,6 +204,7 @@ class GamePackageManager private constructor(
         }
 
         val apkFiles = collectApkFiles()
+        report("Preparation APKs: ${apkFiles.joinToString { it.absolutePath }}")
         val manifestString = buildExtractionManifest(apkFiles)
         val manifestFile = File(outputDir, ".extraction_manifest")
         val cachedManifest = try {
@@ -531,11 +540,8 @@ class GamePackageManager private constructor(
     }
 
     private fun report(message: String) {
-        if (progressListener != null) {
-            progressListener.onLog(message)
-        } else {
-            launchTrace?.mark(message)
-        }
+        launchTrace?.mark(message)
+        progressListener?.onLog(message)
     }
 
     private fun createAssetManager(): AssetManager {
@@ -641,6 +647,10 @@ class GamePackageManager private constructor(
 
         byPathLibraryOverrides[normalizedName]?.let { path ->
             return loadExtractedLibrary(File(path), name, normalizedName, startedAt)
+        }
+
+        if (fileName == GXCORE) {
+            return loadBundledGxCore(startedAt)
         }
 
         val inGxCore = fileName == MAE_SDK || (useBundledMediaDecoder && fileName == MEDIA_DECODER)

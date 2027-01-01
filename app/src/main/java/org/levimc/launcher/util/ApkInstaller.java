@@ -177,6 +177,7 @@ public class ApkInstaller {
                 finishInstall(apkFilesToExtract, libTargetDir, baseDir, metadataDir, dirName);
 
             } catch (Exception e) {
+                appendInstallLog(context, dirName, "install failed: " + android.util.Log.getStackTraceString(e));
                 postError("Install error: " + e.getMessage());
             }
         });
@@ -243,6 +244,7 @@ public class ApkInstaller {
 
                 finishInstall(apkFilesToExtract, libTargetDir, baseDir, metadataDir, dirName);
             } catch (Exception e) {
+                appendInstallLog(context, dirName, "installFiles failed: " + android.util.Log.getStackTraceString(e));
                 postError("Install error: " + e.getMessage());
             }
         });
@@ -256,10 +258,30 @@ public class ApkInstaller {
                 GamePackageManager.usesBundledMediaDecoder(versionName));
         GamePackageManager.recordImportedLibraries(context, dirName, versionName, apkFilesToExtract);
         postProgress(PROGRESS_METADATA_DONE);
-        writeProfileMetadata(metadataDir, dirName, versionName, extractPackageName(new File(baseDir, APK_FILE_NAME)));
+        String packageName = extractPackageName(new File(baseDir, APK_FILE_NAME));
+        writeProfileMetadata(metadataDir, dirName, versionName, packageName);
+        appendInstallLog(context, dirName,
+                "installed version=" + versionName +
+                        " package=" + packageName +
+                        " abi=" + MinecraftLauncher.getRuntimeAbi() +
+                        " apks=" + apkFilesToExtract.size() +
+                        " libDir=" + MinecraftLauncher.getRuntimeLibDir(context, dirName).getAbsolutePath());
 
         postProgress(PROGRESS_MAX);
         postSuccess(versionName);
+    }
+
+    private static void appendInstallLog(Context context, String dirName, String message) {
+        try {
+            File dir = LauncherStorage.getCrashLogsDir(context);
+            File logFile = new File(dir, "import_" + LauncherStorage.sanitizeProfileId(dirName) + ".log");
+            String line = new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+                    .format(new java.util.Date()) + " " + message + "\n";
+            try (java.io.FileOutputStream out = new java.io.FileOutputStream(logFile, true)) {
+                out.write(line.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     private String extractVersionName(File baseDir, String dirName) {

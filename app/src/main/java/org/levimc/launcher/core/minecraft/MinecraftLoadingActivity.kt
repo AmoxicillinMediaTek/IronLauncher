@@ -31,6 +31,8 @@ import org.levimc.launcher.ui.dialogs.CustomAlertDialog
 import org.levimc.launcher.util.PersonalizationManager
 import org.levimc.launcher.util.InstanceIcons
 import org.levimc.launcher.util.LauncherBackgroundController
+import org.levimc.launcher.util.LauncherStorage
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.ArrayDeque
 import java.util.Date
@@ -65,6 +67,10 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
         LauncherBackgroundController.suspendForMinecraft()
         super.onCreate(savedInstanceState)
         trace = LaunchTrace.ensure(intent)
+        trace.attachLogFile(File(
+            LauncherStorage.getCrashLogsDir(this),
+            "launch_${trace.sessionId}.log"
+        ))
         trace.mark("MinecraftLoadingActivity onCreate")
         applyLaunchOrientation()
         hideSystemUi()
@@ -231,8 +237,13 @@ class MinecraftLoadingActivity : BaseActivity(), MinecraftRuntimePreparer.Progre
         updateProgress(100, getString(R.string.minecraft_loading_failed), null)
         detailView.visibility = View.GONE
         trace.error("Launch failed", message)
+        trace.logThrowable("Launch failed", throwable)
         appendLog("Launch failed")
         appendLog(message)
+        val logFile = trace.logFile
+        if (logFile != null) {
+            appendLog("Log saved: ${logFile.absolutePath}")
+        }
         returnButton.visibility = View.VISIBLE
         copyLogButton.visibility = View.VISIBLE
     }

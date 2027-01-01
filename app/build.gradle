@@ -13,18 +13,8 @@ if (localPropertiesFile.exists()) {
 }
 
 def curseForgeApiKey = localProperties.getProperty('curseforge.api_key', '').trim()
-
-// Fallback for local debug builds only: the same obfuscated key LeviLauncher
-// for Windows embeds (base64, then XOR 0xAF). Release and beta builds, and
-// every CI build, keep using the key from local.properties (CI fills it from
-// a secret).
-def curseForgeDebugApiKey = curseForgeApiKey
-if (curseForgeDebugApiKey.isEmpty() && !System.getenv('CI')) {
-    def embeddedKeyFile = file('curseforge-debug-apikey.bin')
-    if (embeddedKeyFile.exists()) {
-        def deobfuscated = embeddedKeyFile.bytes.collect { (byte) (it ^ 0xAF) } as byte[]
-        curseForgeDebugApiKey = new String(Base64.decoder.decode(new String(deobfuscated, 'US-ASCII')), 'UTF-8').trim()
-    }
+if (curseForgeApiKey.isEmpty()) {
+    curseForgeApiKey = (System.getenv('CURSEFORGE_API_KEY') ?: '').trim()
 }
 
 def getGitTag() {
@@ -85,14 +75,13 @@ android {
     namespace 'org.levimc.launcher'
     compileSdkVersion 36
     defaultConfig {
-        applicationId "org.levimc.launcher"
+        applicationId "dev.iron.app"
         minSdkVersion 28
         targetSdkVersion 35
         versionCode getVersionCodeByTimestamp()
         versionName resolveVersionName()
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
-        // curseforge official launcher key
-        buildConfigField "String", "CURSEFORGE_API_KEY", "\"${localProperties.getProperty('curseforge.api_key', '\$2a\$10\$bL4bIL5pUWqfcO7KQtnMReakwtfHbNKh6v1uTpKlzhwoueEJQnPnm')}\""
+        buildConfigField "String", "CURSEFORGE_API_KEY", groovy.json.JsonOutput.toJson(curseForgeApiKey)
         buildConfigField 'boolean', 'SKIP_PLAY_STORE_CHECK', 'false'
         buildConfigField "String", "DISCORD_CLIENT_ID", "\"${localProperties.getProperty('discord.client_id', '')}\""
         externalNativeBuild {
@@ -119,7 +108,7 @@ android {
         x86_64 {
             dimension 'architecture'
             applicationIdSuffix '.x86_64'
-            resValue 'string', 'app_name', 'LeviLauncherAndroid-Extra x86_64'
+            resValue 'string', 'app_name', 'IronLauncher x86_64'
             ndk {
                 abiFilters 'x86_64'
             }
@@ -172,7 +161,7 @@ android {
                 debugSymbolLevel 'FULL'
             }
             buildConfigField "boolean", "IS_BETA", "false"
-            buildConfigField "String", "CURSEFORGE_API_KEY", groovy.json.JsonOutput.toJson(curseForgeDebugApiKey)
+            buildConfigField "String", "CURSEFORGE_API_KEY", groovy.json.JsonOutput.toJson(curseForgeApiKey)
             // Local development only (e.g. emulators without Play): set dev.skip_play_store_check=true
             // in local.properties. CI never sets it, so published debug APKs keep the check.
             buildConfigField 'boolean', 'SKIP_PLAY_STORE_CHECK',
@@ -187,7 +176,7 @@ android {
                 mappingFileUploadEnabled true
                 nativeSymbolUploadEnabled true
             }
-            resValue "string", "app_name", "LeviLauncherAndroid-Extra Beta"
+            resValue "string", "app_name", "IronLauncher Beta"
             buildConfigField "boolean", "IS_BETA", "true"
             matchingFallbacks = ["release"]
             ndk {
